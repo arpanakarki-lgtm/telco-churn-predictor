@@ -1,18 +1,49 @@
 import streamlit as st
 import pandas as pd
-import joblib
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from xgboost import XGBClassifier
 
 # Page setup
 st.set_page_config(page_title="Customer Churn Predictor", page_icon="📉", layout="centered")
 st.title("📉 Telco Customer Churn Predictor")
 st.write("Adjust the customer profile below to predict the probability of them canceling their service.")
 
-# Load the saved pipeline
+# Load data & train model once (cached across all users/reruns)
 @st.cache_resource
-def load_model():
-    return joblib.load("churn_model.pkl")
+def load_and_train_model():
+    df = pd.read_csv("WA_Fn-UseC_-Telco-Customer-Churn.csv")
+    df = df.drop("customerID", axis=1)
+    df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce").fillna(0)
+    df["Churn"] = df["Churn"].map({"Yes": 1, "No": 0})
 
-model = load_model()
+    X = df.drop("Churn", axis=1)
+    y = df["Churn"]
+
+    num_cols = X.select_dtypes(include=["int64", "float64"]).columns
+    cat_cols = X.select_dtypes(include=["object"]).columns
+
+    preprocessor = ColumnTransformer([
+        ("num", StandardScaler(), num_cols),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), cat_cols)
+    ])
+
+    pipeline = Pipeline([
+        ("prep", preprocessor),
+        ("model", XGBClassifier(
+            n_estimators=100,
+            learning_rate=0.05,
+            max_depth=4,
+            random_state=42,
+            eval_metric="logloss"
+        ))
+    ])
+
+    pipeline.fit(X, y)
+    return pipeline
+
+model = load_and_train_model()
 
 # --- User Inputs ---
 col1, col2 = st.columns(2)
